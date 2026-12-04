@@ -19,17 +19,30 @@ pub mod {{ project-name | snake_case }} {
             let mut coins = ResourceBuilder::public_fungible()
                 .with_token_symbol(&token_symbol)
                 .with_metadata(metadata)
-                .with_owner_rule(OwnerRule::OwnedBySigner);
+                .with_owner_rule(OwnerRule::OwnedBySigner)
+                .mintable(rule!(deny_all), OWNER)
+                .burnable(rule!(deny_all), OWNER)
+                .recallable(rule!(deny_all), OWNER)
+                .freezable(rule!(deny_all), OWNER)
+                .withdrawable(rule!(allow_all), OWNER)
+                .depositable(rule!(allow_all), OWNER);
             if let Some(url) = token_image_url {
                 coins = coins.with_image_url(url);
             }
             let coins = coins.initial_supply(initial_supply);
+
+            let access_rules = AccessRules::new()
+                .add_method_rule("vault_address", rule!(allow_all))
+                .add_method_rule("total_supply", rule!(allow_all))
+                .add_method_rule("balance", rule!(allow_all))
+                .default(rule!(deny_all));
 
             Component::new(Self {
                 token_vault: Vault::from_bucket(coins),
             })
                 // This is the default OwnerRule so could be omitted
                 .with_owner_rule(OwnerRule::OwnedBySigner)
+                .with_access_rules(access_rules)
                 .create()
         }
 
