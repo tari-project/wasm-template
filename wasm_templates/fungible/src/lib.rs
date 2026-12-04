@@ -12,6 +12,7 @@ pub mod {{ project-name | snake_case }} {
         pub fn mint(initial_supply: Amount, token_symbol: String) -> Component<Self> {
             let coins = ResourceBuilder::public_fungible()
                 .with_token_symbol(&token_symbol)
+                .burnable(rule!(allow_all), LOCKED)
                 .initial_supply(initial_supply);
 
             Component::new(Self { vault: Vault::from_bucket(coins) })
@@ -42,4 +43,3 @@ pub mod {{ project-name | snake_case }} {
         }
     }
 }
-
