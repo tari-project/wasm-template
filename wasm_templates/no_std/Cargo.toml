@@ -14,7 +14,8 @@ talc = { version = "4.4.3", default-features = false, features = ["lock_api"] }
 tari_template_test_tooling = "0.57"
 
 
-{% if in_cargo_workspace == "false" %}
+{% assign icw = in_cargo_workspace | default: "false" -%}
+{% if icw == "false" or icw == false %}
 [profile.release]
 opt-level = 's'     # Optimize for size.
 lto = true          # Enable Link Time Optimization.

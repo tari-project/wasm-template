@@ -1,15 +1,16 @@
-use tari_template_test_tooling::transaction::args;
-use tari_template_lib::models::Bucket;
-use tari_template_lib::types::{ComponentAddress, NonFungibleAddress, ResourceAddress};
-use tari_template_lib::types::{Amount, Metadata, amount};
-use tari_template_test_tooling::crypto::RistrettoSecretKey;
-use tari_template_test_tooling::support::assert_error::assert_reject_reason;
-use tari_template_test_tooling::SubstateType;
-use tari_template_test_tooling::TemplateTest;
-
 use tari_engine_types::virtual_substate::{VirtualSubstate, VirtualSubstateId};
-
-use tari_template_lib::constants::XTR;
+use tari_ootle_common_types::substate_type::SubstateType;
+use tari_template_lib::{
+    models::Bucket,
+    types::{
+        Amount, ComponentAddress, Metadata, NonFungibleAddress, ResourceAddress, amount,
+        constants::{NFT_FAUCET_COMPONENT_ADDRESS, TARI_TOKEN},
+    },
+};
+use tari_template_test_tooling::{
+    TemplateTest, crypto::RistrettoSecretKey, support::assert_error::assert_reject_reason,
+    transaction::args,
+};
 
 #[test]
 fn auction_period_ends_with_winning_bid() {
@@ -18,9 +19,8 @@ fn auction_period_ends_with_winning_bid() {
         auction_index_component,
         seller,
         seller_nft_address,
-        ..
     } = setup();
-    
+
     // create an auction for the NFT
     let auction = AuctionRequest {
         marketplace: auction_index_component,
@@ -80,7 +80,6 @@ fn auction_period_ends_with_no_winning_bid() {
         auction_index_component,
         seller,
         seller_nft_address,
-        ..
     } = setup();
 
     // create an auction for the NFT
@@ -96,7 +95,7 @@ fn auction_period_ends_with_no_winning_bid() {
 
     // the NFT is no longer in the seller's account
     let seller_nft_balance =
-        get_account_balance(&mut test, &seller, &seller_nft_address.resource_address());
+        get_account_balance(&mut test, &seller, seller_nft_address.resource_address());
     assert_eq!(seller_nft_balance, 0);
 
     // advance the epoch so the auction period expires
@@ -111,7 +110,7 @@ fn auction_period_ends_with_no_winning_bid() {
 
     // the nft has been deposited into the seller again
     let seller_nft_balance =
-        get_account_balance(&mut test, &seller, &seller_nft_address.resource_address());
+        get_account_balance(&mut test, &seller, seller_nft_address.resource_address());
     assert_eq!(seller_nft_balance, 1);
 }
 
@@ -122,7 +121,6 @@ fn auction_finishes_by_buying_price_bid() {
         auction_index_component,
         seller,
         seller_nft_address,
-        ..
     } = setup();
 
     // create an auction for the NFT
@@ -166,7 +164,6 @@ fn auction_cancelled_by_seller() {
         auction_index_component,
         seller,
         seller_nft_address,
-        ..
     } = setup();
 
     // create an auction for the NFT
@@ -180,7 +177,7 @@ fn auction_cancelled_by_seller() {
     };
     let (auction_component, seller_badge) = create_auction(&mut test, &auction);
 
-    // place a bid that matches the buying price of the NFT
+    // place a bid
     let bidder1 = create_account(&mut test);
     let bid1 = BidRequest {
         auction: auction_component,
@@ -197,13 +194,13 @@ fn auction_cancelled_by_seller() {
     let finish = CancelRequest {
         auction: auction_component,
         account: seller.clone(),
-        seller_badge: seller_badge.clone(),
+        seller_badge,
     };
     cancel_auction(&mut test, &finish);
 
     // the nft has been deposited into the seller again
     let seller_nft_balance =
-        get_account_balance(&mut test, &seller, &seller_nft_address.resource_address());
+        get_account_balance(&mut test, &seller, seller_nft_address.resource_address());
     assert_eq!(seller_nft_balance, 1);
 
     // the existing bid has been refunded
@@ -216,17 +213,19 @@ fn it_rejects_invalid_auctions() {
     let TestSetup {
         mut test,
         auction_index_component,
-        account_nft_component,
         seller,
         seller_nft_address,
-        ..
     } = setup();
 
     // reject if resource is not an nft
     // we test it by trying to auction a Tari fungible token
     let reason = test.execute_expect_failure(
         test.transaction()
-            .call_method(seller.component, "withdraw", args![XTR, Amount(1)]) // invalid resource
+            .call_method(
+                seller.component,
+                "withdraw",
+                args![TARI_TOKEN, Amount::new(1)],
+            ) // invalid resource
             .put_last_instruction_output_on_workspace("nft_bucket")
             .call_method(
                 auction_index_component,
@@ -251,13 +250,13 @@ fn it_rejects_invalid_auctions() {
     assert_reject_reason(reason, "The resource is not a NFT");
 
     // reject if multiple nfts in the bucket
-    mint_account_nft(&mut test, &seller, &account_nft_component);
+    mint_account_nft(&mut test, &seller);
     let reason = test.execute_expect_failure(
         test.transaction()
             .call_method(
                 seller.component,
                 "withdraw",
-                args![seller_nft_address.resource_address(), Amount(2)],
+                args![*seller_nft_address.resource_address(), Amount::new(2)],
             ) // invalid bucket
             .put_last_instruction_output_on_workspace("nft_bucket")
             .call_method(
@@ -288,7 +287,7 @@ fn it_rejects_invalid_auctions() {
             .call_method(
                 seller.component,
                 "withdraw",
-                args![seller_nft_address.resource_address(), Amount(1)],
+                args![*seller_nft_address.resource_address(), Amount::new(1)],
             )
             .put_last_instruction_output_on_workspace("nft_bucket")
             .call_method(
@@ -319,7 +318,7 @@ fn it_rejects_invalid_auctions() {
             .call_method(
                 seller.component,
                 "withdraw",
-                args![seller_nft_address.resource_address(), Amount(1)],
+                args![*seller_nft_address.resource_address(), Amount::new(1)],
             )
             .put_last_instruction_output_on_workspace("nft_bucket")
             .call_method(
@@ -327,7 +326,7 @@ fn it_rejects_invalid_auctions() {
                 "create_auction",
                 args![
                     Workspace("nft_bucket"),
-                    account_nft_component, // invalid component, it's not an account
+                    NFT_FAUCET_COMPONENT_ADDRESS, // invalid component, it's not an account
                     None::<Amount>,
                     None::<Amount>,
                     10
@@ -340,7 +339,7 @@ fn it_rejects_invalid_auctions() {
                 args![Workspace("seller_badge")],
             )
             .build_and_seal(&seller.key),
-        vec![seller.owner_token.clone()],
+        vec![seller.owner_token],
     );
     assert_reject_reason(reason, "Invalid bidder account");
 }
@@ -352,17 +351,16 @@ fn it_rejects_invalid_bids() {
         auction_index_component,
         seller,
         seller_nft_address,
-        ..
     } = setup();
 
-    // lets publish a valid auction for the rest of the asserts
-    let min_price = Amount(100);
-    let buy_price = Amount(500);
+    // let's publish a valid auction for the rest of the asserts
+    let min_price = Amount::new(100);
+    let buy_price = Amount::new(500);
     let auction_period = 10;
     let auction = AuctionRequest {
         marketplace: auction_index_component,
-        seller: seller.clone(),
-        nft: seller_nft_address.clone(),
+        seller,
+        nft: seller_nft_address,
         min_price: Some(min_price),
         buy_price: Some(buy_price),
         epoch_period: auction_period,
@@ -371,14 +369,13 @@ fn it_rejects_invalid_bids() {
 
     // reject if the payment is not in Tari
     let bidder = create_account(&mut test);
-    let bidder_nft_component = create_account_nft_component(&mut test, &bidder);
-    let bidder_nft_address = mint_account_nft(&mut test, &bidder, &bidder_nft_component);
+    let bidder_nft_address = mint_account_nft(&mut test, &bidder);
     let reason = test.execute_expect_failure(
         test.transaction()
             .call_method(
                 bidder.component,
                 "withdraw",
-                args![bidder_nft_address.resource_address(), Amount(1)],
+                args![*bidder_nft_address.resource_address(), Amount::new(1)],
             )
             .put_last_instruction_output_on_workspace("payment")
             .call_method(
@@ -386,40 +383,48 @@ fn it_rejects_invalid_bids() {
                 "bid",
                 args![bidder.component, Workspace("payment")],
             )
-            .build_and_seal(&seller.key),
+            .build_and_seal(&bidder.key),
         vec![bidder.owner_token.clone()],
     );
     assert_reject_reason(
         reason,
-        "Invalid payment resource, the marketplace only accepts Tari (XTR) tokens",
+        "Invalid payment resource, the marketplace only accepts Tari tokens",
     );
 
-    // reject if buy price is too low
+    // reject if bid price is too low
     let reason = test.execute_expect_failure(
         test.transaction()
-            .call_method(bidder.component, "withdraw", args![XTR, min_price - 1])
+            .call_method(
+                bidder.component,
+                "withdraw",
+                args![TARI_TOKEN, min_price - 1],
+            )
             .put_last_instruction_output_on_workspace("payment")
             .call_method(
                 auction_component,
                 "bid",
                 args![bidder.component, Workspace("payment")],
             )
-            .build_and_seal(&seller.key),
+            .build_and_seal(&bidder.key),
         vec![bidder.owner_token.clone()],
     );
     assert_reject_reason(reason, "Minimum price not met");
 
-    // reject if buy price is too high (higher than the buy price)
+    // reject if bid price is too high (higher than the buy price)
     let reason = test.execute_expect_failure(
         test.transaction()
-            .call_method(bidder.component, "withdraw", args![XTR, buy_price + 1])
+            .call_method(
+                bidder.component,
+                "withdraw",
+                args![TARI_TOKEN, buy_price + 1],
+            )
             .put_last_instruction_output_on_workspace("payment")
             .call_method(
                 auction_component,
                 "bid",
                 args![bidder.component, Workspace("payment")],
             )
-            .build_and_seal(&seller.key),
+            .build_and_seal(&bidder.key),
         vec![bidder.owner_token.clone()],
     );
     assert_reject_reason(reason, "Payment exceeds the buying price");
@@ -427,17 +432,19 @@ fn it_rejects_invalid_bids() {
     // reject if the bidder account is not an account component
     let reason = test.execute_expect_failure(
         test.transaction()
-            .call_method(bidder.component, "withdraw", args![XTR, Amount(1)])
+            .call_method(
+                bidder.component,
+                "withdraw",
+                args![TARI_TOKEN, Amount::new(1)],
+            )
             .put_last_instruction_output_on_workspace("payment")
-            // using the bidder's nft component address instead of its account
+            // using a non-account component address instead of the bidder's account
             .call_method(
                 auction_component,
                 "bid",
-                args![
-                    bidder_nft_component, Workspace("payment")
-                ],
+                args![NFT_FAUCET_COMPONENT_ADDRESS, Workspace("payment")],
             )
-            .build_and_seal(&seller.key),
+            .build_and_seal(&bidder.key),
         vec![bidder.owner_token.clone()],
     );
     assert_reject_reason(reason, "Invalid bidder account");
@@ -446,15 +453,19 @@ fn it_rejects_invalid_bids() {
     set_epoch(&mut test, auction_period + 1);
     let reason = test.execute_expect_failure(
         test.transaction()
-            .call_method(bidder.component, "withdraw", args![XTR, min_price + 1])
+            .call_method(
+                bidder.component,
+                "withdraw",
+                args![TARI_TOKEN, min_price + 1],
+            )
             .put_last_instruction_output_on_workspace("payment")
             .call_method(
                 auction_component,
                 "bid",
                 args![bidder.component, Workspace("payment")],
             )
-            .build_and_seal(&seller.key),
-        vec![bidder.owner_token.clone()],
+            .build_and_seal(&bidder.key),
+        vec![bidder.owner_token],
     );
     assert_reject_reason(reason, "Auction has expired");
 }
@@ -466,7 +477,6 @@ fn it_rejects_invalid_auction_finish() {
         auction_index_component,
         seller,
         seller_nft_address,
-        ..
     } = setup();
     // let's publish a valid auction
     let min_price = amount![100];
@@ -474,15 +484,15 @@ fn it_rejects_invalid_auction_finish() {
     let auction_period = 10;
     let auction = AuctionRequest {
         marketplace: auction_index_component,
-        seller: seller.clone(),
-        nft: seller_nft_address.clone(),
+        seller,
+        nft: seller_nft_address,
         min_price: Some(min_price),
         buy_price: Some(buy_price),
         epoch_period: auction_period,
     };
     let (auction_component, _) = create_auction(&mut test, &auction);
 
-    // let's make a bidder win the auction
+    // let's make a bidder place a leading bid
     let bidder = create_account(&mut test);
     let bid_req = BidRequest {
         auction: auction_component,
@@ -494,13 +504,9 @@ fn it_rejects_invalid_auction_finish() {
     // the auction period has not ended yet, so the bidder should not be able to finish
     let reason = test.execute_expect_failure(
         test.transaction()
-            .call_method(
-                auction_component,
-                "finish",
-                args![],
-            )
-            .build_and_seal(&seller.key),
-        vec![bidder.owner_token.clone()],
+            .call_method(auction_component, "finish", args![])
+            .build_and_seal(&bidder.key),
+        vec![bidder.owner_token],
     );
     assert_reject_reason(reason, "Auction is still in progress");
 }
@@ -510,10 +516,8 @@ fn it_rejects_invalid_auction_cancels() {
     let TestSetup {
         mut test,
         auction_index_component,
-        account_nft_component,
         seller,
         seller_nft_address,
-        ..
     } = setup();
 
     // create an auction for the NFT
@@ -521,22 +525,22 @@ fn it_rejects_invalid_auction_cancels() {
     let auction = AuctionRequest {
         marketplace: auction_index_component,
         seller: seller.clone(),
-        nft: seller_nft_address.clone(),
+        nft: seller_nft_address,
         min_price: None,
         buy_price: None,
         epoch_period: auction_period,
     };
     let (auction_component, badge) = create_auction(&mut test, &auction);
 
-    // the badge has not been emmited by the marketplace
-    let other_nft = mint_account_nft(&mut test, &seller, &account_nft_component);
+    // the badge has not been emitted by the marketplace
+    let other_nft = mint_account_nft(&mut test, &seller);
 
     let reason = test.execute_expect_failure(
         test.transaction()
             .call_method(
                 seller.component,
                 "withdraw_non_fungible",
-                args![other_nft.resource_address(), other_nft.id()],
+                args![*other_nft.resource_address(), other_nft.id().clone()],
             )
             .put_last_instruction_output_on_workspace("invalid_badge")
             .call_method(
@@ -548,7 +552,7 @@ fn it_rejects_invalid_auction_cancels() {
         vec![seller.owner_token.clone()],
     );
     assert_reject_reason(reason, "Invalid seller badge");
-    
+
     // reject the cancel if the auction has ended
     set_epoch(&mut test, auction_period + 1);
     let reason = test.execute_expect_failure(
@@ -556,16 +560,12 @@ fn it_rejects_invalid_auction_cancels() {
             .call_method(
                 seller.component,
                 "withdraw_non_fungible",
-                args![badge.resource_address(), badge.id()],
+                args![*badge.resource_address(), badge.id().clone()],
             )
             .put_last_instruction_output_on_workspace("badge")
-            .call_method(
-                auction_component,
-                "cancel",
-                args![Workspace("badge")],
-            )
+            .call_method(auction_component, "cancel", args![Workspace("badge")])
             .build_and_seal(&seller.key),
-        vec![seller.owner_token.clone()],
+        vec![seller.owner_token],
     );
     assert_reject_reason(reason, "Auction has ended");
 }
@@ -579,14 +579,13 @@ struct Account {
 
 struct TestSetup {
     test: TemplateTest,
-    account_nft_component: ComponentAddress,
     auction_index_component: ComponentAddress,
     seller: Account,
     seller_nft_address: NonFungibleAddress,
 }
 
 fn setup() -> TestSetup {
-    let mut test = TemplateTest::my_crate();
+    let mut test = TemplateTest::new(".", [".", "../index"]);
     let auction_index_template = test.get_template_address("AuctionIndex");
     let auction_template = test.get_template_address("Auction");
 
@@ -599,7 +598,7 @@ fn setup() -> TestSetup {
     };
 
     // create the auction index component
-    let result = test.execute_expect_success(
+    test.execute_expect_success(
         test.transaction()
             .call_function(auction_index_template, "new", args![auction_template])
             .build_and_seal(&seller.key),
@@ -607,14 +606,12 @@ fn setup() -> TestSetup {
     );
     let auction_index_component = test.expect_return::<ComponentAddress>(0);
 
-    // create a new account NFT that the seller is going to put on sale
-    let account_nft_component = create_account_nft_component(&mut test, &seller);
-    let seller_nft_address = mint_account_nft(&mut test, &seller, &account_nft_component);
+    // mint an NFT that the seller is going to put on sale
+    let seller_nft_address = mint_account_nft(&mut test, &seller);
 
     TestSetup {
         test,
         auction_index_component,
-        account_nft_component,
         seller,
         seller_nft_address,
     }
@@ -634,51 +631,33 @@ fn get_account_balance(
     account: &Account,
     resource: &ResourceAddress,
 ) -> Amount {
-    let result = test.execute_expect_success(
+    test.execute_expect_success(
         test.transaction()
-            .call_method(account.component, "balance", args![resource])
+            .call_method(account.component, "balance", args![*resource])
             .build_and_seal(&account.key),
         vec![account.owner_token.clone()],
     );
-    let balance = test.expect_return::<Amount>(0);
-    balance
+    test.expect_return::<Amount>(0)
 }
 
 fn get_account_tari_balance(test: &mut TemplateTest, account: &Account) -> Amount {
-    return get_account_balance(test, account, &XTR);
+    get_account_balance(test, account, &TARI_TOKEN)
 }
 
-fn create_account_nft_component(test: &mut TemplateTest, account: &Account) -> ComponentAddress {
-    let account_nft_template = test.get_template_address("AccountNonFungible");
-    let result = test.execute_expect_success(
-        test.transaction()
-            .call_function(account_nft_template, "create", args![account.owner_token])
-            .build_and_seal(&account.key),
-        vec![account.owner_token.clone()],
-    );
-    let account_nft_component = test.expect_return::<ComponentAddress>(0);
-    account_nft_component
-}
-
-fn mint_account_nft(
-    test: &mut TemplateTest,
-    account: &Account,
-    account_nft_component: &ComponentAddress,
-) -> NonFungibleAddress {
+fn mint_account_nft(test: &mut TemplateTest, account: &Account) -> NonFungibleAddress {
     let mut nft_metadata = Metadata::new();
     nft_metadata.insert("name", "my_custom_nft");
 
     test.execute_expect_success(
         test.transaction()
-            .call_method(*account_nft_component, "mint", args![nft_metadata])
+            .call_method(NFT_FAUCET_COMPONENT_ADDRESS, "mint", args![1, nft_metadata])
             .put_last_instruction_output_on_workspace("nft_bucket")
             .call_method(account.component, "deposit", args![Workspace("nft_bucket")])
             .build_and_seal(&account.key),
         vec![account.owner_token.clone()],
     );
     let output = test.get_previous_output_address(SubstateType::NonFungible);
-    let minted_nft_address = output.as_non_fungible_address().unwrap().clone();
-    minted_nft_address
+    output.as_non_fungible_address().unwrap().clone()
 }
 
 #[derive(Clone, Debug)]
@@ -692,13 +671,16 @@ struct AuctionRequest {
 }
 
 // returns the seller badge
-fn create_auction(test: &mut TemplateTest, req: &AuctionRequest) -> (ComponentAddress, NonFungibleAddress) {
-    let result = test.execute_expect_success(
+fn create_auction(
+    test: &mut TemplateTest,
+    req: &AuctionRequest,
+) -> (ComponentAddress, NonFungibleAddress) {
+    test.execute_expect_success(
         test.transaction()
             .call_method(
                 req.seller.component,
                 "withdraw",
-                args![req.nft.resource_address(), Amount(1)],
+                args![*req.nft.resource_address(), Amount::new(1)],
             )
             .put_last_instruction_output_on_workspace("nft_bucket")
             .call_method(
@@ -713,11 +695,7 @@ fn create_auction(test: &mut TemplateTest, req: &AuctionRequest) -> (ComponentAd
                 ],
             )
             .put_last_instruction_output_on_workspace("ret")
-            .call_method(
-                req.seller.component,
-                "deposit",
-                args![Workspace("ret.1")],
-            )
+            .call_method(req.seller.component, "deposit", args![Workspace("ret.1")])
             .build_and_seal(&req.seller.key),
         vec![req.seller.owner_token.clone()],
     );
@@ -740,7 +718,7 @@ struct BidRequest {
 fn bid(test: &mut TemplateTest, req: &BidRequest) {
     test.execute_expect_success(
         test.transaction()
-            .call_method(req.bidder.component, "withdraw", args![XTR, req.bid])
+            .call_method(req.bidder.component, "withdraw", args![TARI_TOKEN, req.bid])
             .put_last_instruction_output_on_workspace("payment")
             .call_method(
                 req.auction,
@@ -787,14 +765,13 @@ fn cancel_auction(test: &mut TemplateTest, req: &CancelRequest) {
             .call_method(
                 req.account.component,
                 "withdraw_non_fungible",
-                args![req.seller_badge.resource_address(), req.seller_badge.id()],
+                args![
+                    *req.seller_badge.resource_address(),
+                    req.seller_badge.id().clone()
+                ],
             )
             .put_last_instruction_output_on_workspace("seller_badge")
-            .call_method(
-                req.auction,
-                "cancel",
-                args![Workspace("seller_badge")],
-            )
+            .call_method(req.auction, "cancel", args![Workspace("seller_badge")])
             .build_and_seal(&req.account.key),
         vec![req.account.owner_token.clone()],
     );

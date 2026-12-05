@@ -10,13 +10,18 @@ mod {{ project-name | snake_case }} {
     }
 
     impl {{ project-name | upper_camel_case }} {
-        pub fn new() -> Self {
-            Self { value: 0 }
+        pub fn new() -> Component<Self> {
+            Component::new(Self { value: 0 })
+                .with_access_rules(AccessRules::allow_all())
+                .create()
         }
 
         /// Use this to instantiate the component and call the increase method in one transaction.
         pub fn with_address(alloc: ComponentAddressAllocation) -> Component<Self> {
-            Component::new(Self { value: 0 }).with_address_allocation(alloc).create()
+            Component::new(Self { value: 0 })
+                .with_address_allocation(alloc)
+                .with_access_rules(AccessRules::allow_all())
+                .create()
         }
 
         pub fn value(&self) -> u32 {
