@@ -24,6 +24,14 @@ const COUNTER_TEMPLATE_ADDRESS = "229611758ac1474ba6bcb83b6927c0c79e07b8e19350f8
 // The max fee that the validators are allowed to charge for these transactions (0.001 XTR)
 const MAX_FEE = Amount.of(1000);
 
+function formatJsonWithBigInt(data: unknown): string {
+  return JSON.stringify(
+    data,
+    (_key, val) => (typeof val === "bigint" ? val.toString() : val),
+    2,
+  );
+}
+
 interface CounterComponent {
   value: bigint; // The current value of the counter
 }
@@ -142,7 +150,8 @@ function App() {
   }, [showSubstates]);
 
   const incrementCounterByAddress = async () => {
-    if (!signer || !counterComponentAddress) {
+    const targetAddress = counterComponentAddress.trim();
+    if (!signer || !targetAddress) {
       setErrorMessage("Signer or substate address is not available. Please enter a valid substate address.");
       return;
     }
@@ -159,7 +168,7 @@ function App() {
        builder
            .feeTransactionPayFromComponent(account.address, MAX_FEE)
            .callMethod({
-              componentAddress: counterComponentAddress,
+              componentAddress: targetAddress,
               methodName: "increase", // Call the increase method
             }, [])
      .buildUnsignedTransaction();
@@ -182,6 +191,7 @@ function App() {
       const updatedValue = counter.decodeBody<CounterComponent>();
       console.log("Updated Value:", updatedValue);
       setValue(updatedValue.value);
+      setTxResult(txResult);
     } catch (error) {
       console.error("Error incrementing counter:", error);
       setErrorMessage("Failed to increment counter.");
@@ -242,9 +252,16 @@ function App() {
 
       <div>
           <h3>Increment Counter</h3>
+          <input
+            type="text"
+            value={counterComponentAddress}
+            onChange={(e) => setCounterComponentAddress(e.target.value)}
+            placeholder="component_..."
+            aria-label="Counter component address"
+          />
           <button
             onClick={incrementCounterByAddress}
-            disabled={isSubmitting || !counterComponentAddress}
+            disabled={isSubmitting || !counterComponentAddress.trim()}
             className="increment-button"
           >
             {isSubmitting ? "Incrementing..." : "Increment Counter"}
@@ -264,7 +281,7 @@ function App() {
             <ul>
               {substates?.map((substate, index) => (
                 <li key={index}>
-                  {JSON.stringify(substate, null, 2)}
+                  {formatJsonWithBigInt(substate)}
                 </li>
               )) || "Loading substates..."}
             </ul>
@@ -276,9 +293,8 @@ function App() {
        {txResult && (
           <div>
             <h3>Transaction Result:</h3>
-            <p>Counter Created</p>
             <p>Component Address: {counterComponentAddress || '--'}</p>
-            <p>Value: {value === null ? '--' : value}</p>
+            <p>Value: {value === null ? '--' : value.toString()}</p>
             
 
             {/* Toggle Button for Full JSON */}
@@ -289,7 +305,7 @@ function App() {
             {/* Collapsible JSON Section */}
             {showFullJson && (
               <pre style={{ padding: "10px", borderRadius: "5px" }}>
-                {JSON.stringify(txResult, null, 2)}
+                {formatJsonWithBigInt(txResult)}
               </pre>
             )}
           </div>
